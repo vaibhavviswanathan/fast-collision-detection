@@ -1,0 +1,42 @@
+name: Metal score for upstream PR 1
+on:
+  push:
+    branches: [bench/metal-score-pr-1]
+permissions:
+  contents: read
+jobs:
+  score:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Identify the runner and prepare both revisions
+        run: |
+          sw_vers
+          swift --version
+          system_profiler SPDisplaysDataType
+          git worktree add --detach "$RUNNER_TEMP/base" b43aa0ac59409dc98234d6f0cf5a789efa171011
+          git worktree add --detach "$RUNNER_TEMP/candidate" 16fb960a8b8ac8ea9015ed09647e5467d86160e5
+      - name: Score upstream main
+        working-directory: ${{ runner.temp }}/base
+        run: |
+          set -o pipefail
+          bash scripts/score.sh --json "$RUNNER_TEMP/base-score.json" | tee "$RUNNER_TEMP/base-score.md"
+      - name: Score candidate
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          set -o pipefail
+          bash scripts/score.sh --json "$RUNNER_TEMP/candidate-score.json" | tee "$RUNNER_TEMP/candidate-score.md"
+      - name: Preserve benchmark results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-scores
+          path: |
+            ${{ runner.temp }}/base-score.json
+            ${{ runner.temp }}/candidate-score.json
+          if-no-files-found: ignore
