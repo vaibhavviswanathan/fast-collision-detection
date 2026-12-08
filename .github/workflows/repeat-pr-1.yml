@@ -1,0 +1,39 @@
+name: Repeat paired Metal score for upstream PR 1
+on:
+  push:
+    branches: [bench/metal-repeat-pr-1]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare baseline and candidate
+        run: |
+          sw_vers
+          git worktree add --detach "$RUNNER_TEMP/base" b43aa0ac59409dc98234d6f0cf5a789efa171011
+          git worktree add --detach "$RUNNER_TEMP/candidate" 16fb960a8b8ac8ea9015ed09647e5467d86160e5
+          (cd "$RUNNER_TEMP/base" && swift build -c release --product fcd-bench)
+          (cd "$RUNNER_TEMP/candidate" && swift build -c release --product fcd-bench)
+      - name: Run the official scorer four times per revision
+        run: |
+          mkdir -p "$RUNNER_TEMP/scores"
+          n=0
+          for rev in base candidate candidate base candidate base base candidate; do
+            n=$((n+1))
+            cd "$RUNNER_TEMP/$rev"
+            echo "Scoring $n $rev"
+            bash scripts/score.sh --json "$RUNNER_TEMP/scores/$n-$rev.json"
+          done
+      - name: Upload all eight score reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: repeated-metal-scores
+          path: ${{ runner.temp }}/scores/*.json
+          if-no-files-found: warn
